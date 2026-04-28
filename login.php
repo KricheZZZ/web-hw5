@@ -60,13 +60,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Вход — Задание 5</title>
+    <link rel="icon" type="image/png" href="favicon.png">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="container">
-    <h1>Вход в систему</h1>
-    <p class="subtitle">Введите логин и пароль, которые были выданы при первой отправке формы</p>
+<video autoplay muted loop id="bgVideo">
+    <source src="background.mp4" type="video/mp4">
+</video>
 
+<header class="site-header">
+    <div class="header-content">
+        <h1>Вход в систему</h1>
+        <p>Введите логин и пароль, которые были выданы при первой отправке формы</p>
+    </div>
+</header>
+
+<div class="container">
     <?php if (!empty($errors)): ?>
         <div class="messages">
             <?php foreach ($errors as $err): ?>
@@ -96,5 +105,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         Нет аккаунта?<br>Заполните форму на главной странице — логин и пароль будут сгенерированы автоматически.
     </div>
 </div>
+
+<footer class="site-footer">
+    <div class="footer-content">
+        <p>&copy; 2026 ЛАБА 5.</p>
+    </div>
+</footer>
 </body>
 </html>

@@ -2,24 +2,21 @@
 header('Content-Type: text/html; charset=UTF-8');
 session_start();
 
-// === АВТОРИЗАЦИЯ ===
 $is_logged_in = isset($_SESSION['application_id']);
 $user_id = $is_logged_in ? $_SESSION['application_id'] : null;
 
-// Обработка выхода
 if (isset($_GET['logout'])) {
     session_destroy();
     header('Location: login.php');
     exit();
 }
 
-// Функция для подключения к БД
 function getDB() {
     static $pdo = null;
     if ($pdo === null) {
         $db_host = 'localhost';
         $db_user = 'u82315';
-        $db_pass = '6926251'; 
+        $db_pass = '6926251';
         $db_name = 'u82315';
         try {
             $pdo = new PDO("mysql:host=$db_host;dbname=$db_name;charset=utf8mb4", $db_user, $db_pass);
@@ -31,7 +28,6 @@ function getDB() {
     return $pdo;
 }
 
-// Генерация уникального логина
 function generate_unique_login($pdo) {
     do {
         $login = 'user_' . substr(str_shuffle('abcdefghijklmnopqrstuvwxyz0123456789'), 0, 8);
@@ -59,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $values = [];
 
     $fields = ['full_name', 'phone', 'email', 'birth_date', 'gender', 'biography', 'contract_accepted', 'languages'];
+    $name_parts = ['last_name', 'first_name', 'patronymic'];
 
     foreach ($fields as $field) {
         $errors[$field] = !empty($_COOKIE[$field . '_error']);
@@ -73,7 +70,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if ($errors['contract_accepted']) $messages[] = '<div class="error-message">Необходимо подтвердить согласие.</div>';
     if ($errors['languages']) $messages[] = '<div class="error-message">Выберите хотя бы один язык программирования из списка.</div>';
 
-    foreach ($fields as $field) {
+    // Значения из cookies (для трёх частей ФИО и остальных полей)
+    foreach ($name_parts as $part) {
+        $values[$part] = empty($_COOKIE[$part . '_value']) ? '' : $_COOKIE[$part . '_value'];
+    }
+    $other_fields = ['phone', 'email', 'birth_date', 'gender', 'biography', 'contract_accepted', 'languages'];
+    foreach ($other_fields as $field) {
         $values[$field] = empty($_COOKIE[$field . '_value']) ? '' : $_COOKIE[$field . '_value'];
     }
     if (!empty($_COOKIE['languages_value'])) {
@@ -83,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     }
     $values['contract_accepted'] = !empty($_COOKIE['contract_accepted_value']) ? true : false;
 
-    // Загрузка данных авторизованного пользователя
+    // Если авторизован – загружаем данные из БД (перетираем куки)
     if ($is_logged_in) {
         $has_validation_errors = false;
         foreach ($fields as $field) {
@@ -94,7 +96,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $stmt = $pdo->prepare("SELECT * FROM application WHERE id = ?");
             $stmt->execute([$user_id]);
             if ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                $values['full_name'] = $row['full_name'];
+                // Разбиваем полное ФИО на три части
+                $name_parts_array = explode(' ', trim($row['full_name']), 3);
+                $values['last_name'] = $name_parts_array[0] ?? '';
+                $values['first_name'] = $name_parts_array[1] ?? '';
+                $values['patronymic'] = $name_parts_array[2] ?? '';
                 $values['phone'] = $row['phone'];
                 $values['email'] = $row['email'];
                 $values['birth_date'] = $row['birth_date'];
@@ -130,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $generated_password = $_COOKIE['generated_password'];
         setcookie('generated_login', '', 1);
         setcookie('generated_password', '', 1);
-        $messages[] = '<div class="success-message credentials">
+        $messages[] = '<div class="credentials">
             <strong>Форма успешно отправлена!</strong><br>
             Ваш логин: <strong>' . htmlspecialchars($generated_login) . '</strong><br>
             Ваш пароль: <strong>' . htmlspecialchars($generated_password) . '</strong><br>
@@ -156,7 +162,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 else {
     $errors = false;
 
-    $full_name = trim($_POST['full_name'] ?? '');
+    // Получаем три части ФИО
+    $last_name = trim($_POST['last_name'] ?? '');
+    $first_name = trim($_POST['first_name'] ?? '');
+    $patronymic = trim($_POST['patronymic'] ?? '');
+    $full_name = trim($last_name . ' ' . $first_name . ' ' . $patronymic);
+    $full_name = preg_replace('/\s+/', ' ', $full_name); // удаляем лишние пробелы
+
     $phone = trim($_POST['phone'] ?? '');
     $email = trim($_POST['email'] ?? '');
     $birth_date = trim($_POST['birth_date'] ?? '');
@@ -165,12 +177,15 @@ else {
     $contract_accepted = isset($_POST['contract_accepted']) ? 1 : 0;
     $languages = $_POST['languages'] ?? [];
 
-    // ФИО
+    // Валидация ФИО (объединённого)
     if (empty($full_name) || !preg_match('/^[а-яА-Яa-zA-Z\s]+$/u', $full_name) || strlen($full_name) > 150) {
         setcookie('full_name_error', '1', time() + 24*3600);
         $errors = true;
     }
-    setcookie('full_name_value', $full_name, time() + 30*24*3600);
+    // Сохраняем отдельные части для восстановления формы
+    setcookie('last_name_value', $last_name, time() + 30*24*3600);
+    setcookie('first_name_value', $first_name, time() + 30*24*3600);
+    setcookie('patronymic_value', $patronymic, time() + 30*24*3600);
 
     // Телефон
     if (empty($phone) || !preg_match('/^[\d\s\-\+\(\)]{6,12}$/', $phone)) {
@@ -240,6 +255,7 @@ else {
         exit();
     }
 
+    // Сохранение в БД
     try {
         $pdo = getDB();
         $pdo->beginTransaction();
@@ -314,10 +330,12 @@ else {
 
         $pdo->commit();
 
+        // Удаляем куки ошибок
         $fields = ['full_name', 'phone', 'email', 'birth_date', 'gender', 'biography', 'contract_accepted', 'languages'];
         foreach ($fields as $field) {
             setcookie($field . '_error', '', 1);
         }
+        
 
         header('Location: index.php');
         exit();
@@ -329,4 +347,3 @@ else {
         exit();
     }
 }
-?>
